@@ -2,16 +2,27 @@
 export const ALL = 1023
 export const bits = (m) => { let n = 0; for (; m; m &= m - 1) n++; return n }
 
+// 핀 자리: [줄, 칸]. 같은 줄 옆이거나 앞뒤로 맞닿은 핀끼리 이웃이다
+const AT = []; for (let y = 0; y < 4; y++) for (let k = 0; k <= y; k++) AT.push([y, k])
+const near = (a, b) => { const [y, k] = AT[a], [v, u] = AT[b]; return y === v ? Math.abs(k - u) === 1 : v === y + 1 ? u === k || u === k + 1 : y === v + 1 ? k === u || k === u + 1 : false }
+/** 1번 핀은 쓰러지고 남은 핀이 서로 떨어져 있으면 스플릿 */
+export function split(up) {
+  const p = AT.map((_, i) => i).filter((i) => up >> i & 1)
+  if (up & 1 || p.length < 2) return false
+  const seen = new Set([p[0]])
+  for (const i of seen) for (const j of p) if (near(i, j)) seen.add(j)
+  return seen.size < p.length
+}
 /** masks: 던질 때마다 쓰러진 핀(비트). 프레임별 기록과 지금 서 있는 핀을 돌려준다 */
 export function play(masks, N = 10) {
   const frames = [], rolls = []
   let f = null, up = ALL, fresh = true // fresh: 새로 세운 핀에 던지는 첫 공
   for (const m of masks) {
-    if (!f) { f = { r: [], marks: [], at: rolls.length, cum: null }; frames.push(f); up = ALL; fresh = true }
+    if (!f) { f = { r: [], marks: [], split: [], at: rolls.length, cum: null }; frames.push(f); up = ALL; fresh = true }
     const last = frames.length === N, d = m & up, n = bits(d)
     up &= ~d
     f.marks.push(fresh && n === 10 ? 'X' : !fresh && up === 0 ? '/' : n ? String(n) : '-')
-    fresh = up === 0
+    f.split.push(fresh && split(up)); fresh = up === 0
     f.r.push(n); rolls.push(n)
     if (last) {
       if (up === 0) up = ALL

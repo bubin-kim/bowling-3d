@@ -39,7 +39,7 @@ export async function connect() {
   }
   net.me = id()
   await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js'; s.onload = ok; s.onerror = no; document.head.append(s) })
-  const topic = 'bowling3d-hobby/v2/hall', seen = []
+  const topic = 'bowling3d-hobby/v3/hall', seen = []
   const cs = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'].map((u) => window.mqtt.connect(u, { reconnectPeriod: 3000, queueQoSZero: false }))
   let n = 0
   const got = beat((m) => { const t = JSON.stringify({ ...m, n: ++n }); for (const c of cs) if (c.connected) c.publish(topic, t) }, 2000)

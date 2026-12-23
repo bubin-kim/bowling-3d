@@ -1,6 +1,6 @@
 // 볼링장 그리기. 게임 규칙은 모른다.
 import * as THREE from 'three'
-import { L, LW, GUT, R, SPOTS, PIN_H, DECK_END, pinR, path } from './physics.js?v=4'
+import { L, LW, GUT, R, SPOTS, PIN_H, DECK_END, pinR, path } from './physics.js?v=5'
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
 const C = { led: '#ffdca0', cream: '#fff1d6' }
@@ -37,6 +37,8 @@ const pinProfile = () => {
   return p
 }
 
+const blank = (n) => ({ rows: [0, 1].map(() => ({ name: '', total: '', cells: Array.from({ length: 10 }, () => ({ m: ['', ''], red: [] })) })), who: `${n}번 레인`, gap: 0, kmh: '-' })
+
 export class Scene {
   constructor(el) {
     this.el = el
@@ -50,7 +52,7 @@ export class Scene {
     s.environment = this.env(); s.environmentIntensity = 0.5
     this.cam = new THREE.PerspectiveCamera(34, 1, 0.05, 60)
     this.eye = new THREE.Vector3(0, 1.35, 3.3); this.look = new THREE.Vector3(0, 0.1, -6)
-    this.mode = 'home'; this.time = 0; this.fly = 0; this.lit = 0; this.show = 0; this.off = { x: 0, y: 0 }
+    this.mode = 'home'; this.time = 0; this.fly = 0; this.lit = 0; this.show = 0; this.shake = 0; this.off = { x: 0, y: 0 }
     s.add(new THREE.HemisphereLight('#aab6e6', '#3a2418', 0.75))
     const sun = new THREE.DirectionalLight('#ffd9a8', 1.35)
     sun.position.set(0.9, 7, 1.5); sun.target.position.set(0, 0, -5.4)
@@ -155,41 +157,59 @@ export class Scene {
   }
   /** 레인 위 전광판 */
   screens() {
-    const c = document.createElement('canvas'); c.width = 1024; c.height = 400
-    this.tv = c.getContext('2d'); this.tvT = new THREE.CanvasTexture(c); this.tvT.colorSpace = THREE.SRGBColorSpace; this.tvT.anisotropy = 4
-    const idle = canvas(512, 200, (g, w, h) => { g.fillStyle = '#0a0f22'; g.fillRect(0, 0, w, h); for (let i = 6; i > 0; i--) { g.strokeStyle = `hsla(${190 + i * 22} 60% 55% / .3)`; g.lineWidth = 7; g.beginPath(); g.arc(w / 2, h * 1.05, i * 34, Math.PI, 0); g.stroke() } })
+    const make = () => { const c = document.createElement('canvas'); c.width = 1200; c.height = 540; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return [c.getContext('2d'), t] }
+    ;[this.tv, this.tvT] = make()
+    this.others = [-2, -1, 1, 2].map((i) => [i, ...make()])
+    const tex = { 0: this.tvT }; for (const [i, , t] of this.others) tex[i] = t
     for (const i of [-2, -1, 0, 1, 2]) {
-      const z = -L + 0.66, y = 1.66
-      this.mesh(new THREE.BoxGeometry(1.72, 0.7, 0.07), new THREE.MeshStandardMaterial({ color: '#0b0c16', roughness: 0.35 }), i * PITCH, y, z)
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(1.64, 0.64), new THREE.MeshBasicMaterial({ map: i ? idle : this.tvT, toneMapped: false })); m.position.set(i * PITCH, y, z + 0.04); this.s.add(m)
+      const z = -L + 0.66, y = 1.7
+      this.mesh(new THREE.BoxGeometry(1.76, 0.82, 0.07), new THREE.MeshStandardMaterial({ color: '#0b0c16', roughness: 0.35 }), i * PITCH, y, z)
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 0.765), new THREE.MeshBasicMaterial({ map: tex[i], toneMapped: false, color: i ? '#8a8a92' : '#ffffff' })); m.position.set(i * PITCH, y, z + 0.04); this.s.add(m)
     }
-    this.board([], ''); document.fonts?.load("60px Jua", '볼링나컴퓨터선후공프레임스트라이크스페어더블터키보너스다음두한번이점수나경기끝연속!0123456789+').then(() => this.paint()).catch(() => {})
+    this.data = null; this.paint()
+    const text = '볼링나컴퓨터선후공프레임스트라이크스페어더블터키보너스다음두한번이점수합계차속도경기끝연속환영니!0123456789+'
+    Promise.all([document.fonts?.load('60px Jua', text), document.fonts?.load("italic 800 60px 'Exo 2'", '0123456789X/-')]).then(() => this.paint()).catch(() => {})
   }
-  board(rows, label) { this.rows = rows; this.label = label; if (!(this.show > 0)) this.paint() }
-  flash(t, sub) { this.say = [t, sub]; this.show = 2.4; this.paint() }
+  board(d) { this.data = d; if (!(this.show > 0)) this.paint() }
+  flash(t, sub) { this.say = [t, sub]; this.show = 2.6; this.paint() }
   paint() {
-    const g = this.tv, w = 1024, h = 400, F = (n) => { g.font = `${n}px Jua, sans-serif` }
-    g.textBaseline = 'middle'; g.fillStyle = '#0a0f22'; g.fillRect(0, 0, w, h)
-    if (this.show > 0) {
-      const t = 2.4 - this.show
-      for (let i = 9; i >= 0; i--) { g.fillStyle = ['#ff8f4d', '#ffcf6b', '#1f8f96', '#0c2f55', '#e8505b'][(i + 50 - Math.floor(t * 7)) % 5]; g.beginPath(); g.arc(w / 2, h / 2, (i + (t * 7) % 1) * 66 + 8, 0, 7); g.fill() }
-      const k = 1 + 0.06 * Math.sin(t * 14); g.textAlign = 'center'; g.save(); g.translate(w / 2, h * 0.43); g.scale(k, k); F(this.say[0].length > 6 ? 120 : 170); g.lineJoin = 'round'; g.lineWidth = 26; g.strokeStyle = '#1a1024'; g.strokeText(this.say[0], 0, 0); g.fillStyle = '#fff6de'; g.fillText(this.say[0], 0, 0); g.restore()
-      F(64); g.lineJoin = 'round'; g.lineWidth = 20; g.strokeStyle = '#1a1024'; g.strokeText(this.say[1], w / 2, h * 0.82); g.fillStyle = '#ffe08a'; g.fillText(this.say[1], w / 2, h * 0.82)
-    } else if (!this.rows.length) {
-      for (let i = 7; i > 0; i--) { g.strokeStyle = `hsl(${14 + i * 24} 70% ${46 + i * 3}%)`; g.lineWidth = 15; g.beginPath(); g.arc(w / 2, h * 1.06, 100 + i * 38, Math.PI, 0); g.stroke() }
-      g.textAlign = 'center'; F(120); g.fillStyle = '#fff6de'; g.fillText('볼링', w / 2, h * 0.8)
-    } else {
-      const n = this.rows.length, H = (h - 84) / n
-      g.fillStyle = '#152046'; g.fillRect(0, 0, w, 76); g.textAlign = 'center'; F(48); g.fillStyle = '#ffd68a'; g.fillText(this.label, w / 2, 41)
-      this.rows.forEach((p, i) => {
-        const y = 84 + H * (i + 0.5)
-        if (p.on && n > 1) { g.fillStyle = 'rgba(255,214,138,.16)'; g.fillRect(0, 84 + H * i, w, H) }
-        g.fillStyle = p.color; g.beginPath(); g.arc(78, y, 30, 0, 7); g.fill()
-        g.textAlign = 'left'; F(76); g.fillStyle = '#fff1d6'; g.fillText(p.name, 136, y + 4, 520)
-        g.textAlign = 'right'; F(n > 1 ? 132 : 200); g.fillStyle = p.on ? '#ffd68a' : '#fff1d6'; g.fillText(p.score, w - 50, y + 6)
-      })
-    }
+    const w = 1200, h = 540, g = this.tv
+    if (this.show > 0) { // 글씨만 깔끔하게
+      const [t, sub] = this.say
+      g.fillStyle = '#0c0d18'; g.fillRect(0, 0, w, h); g.textAlign = 'center'; g.textBaseline = 'middle'
+      g.font = `${t.length > 6 ? 130 : 190}px Jua, sans-serif`; g.fillStyle = '#fff6e4'; g.fillText(t, w / 2, sub ? h * 0.42 : h * 0.52)
+      if (sub) { g.font = '66px Jua, sans-serif'; g.fillStyle = '#ffcf7a'; g.fillText(sub, w / 2, h * 0.75) }
+    } else if (!this.data) {
+      this.sheet(g, blank(14))
+    } else this.sheet(g, this.data)
     this.tvT.needsUpdate = true
+    if (this.idle) return
+    for (const [i, c, t] of this.others) { this.sheet(c, blank(i + 14)); t.needsUpdate = true }
+    this.idle = document.fonts?.check("60px Jua", '번') ?? true
+  }
+  /** 볼링장 점수판: 위에 프레임 번호, 칸마다 투구 표시와 누적 점수 */
+  sheet(g, d) {
+    const w = 1200, h = 540, n = d.rows.length, N = d.rows[0].cells.length, x0 = 22, wn = 178, wt = 138, cw = (w - x0 * 2 - wn - wt) / N, y0 = 74, rh = n > 1 ? 162 : 190, num = (px) => { g.font = `italic 800 ${px}px 'Exo 2', Verdana, sans-serif` }, ko = (px) => { g.font = `${px}px Jua, sans-serif` }
+    const bg = g.createLinearGradient(0, 0, 0, h); bg.addColorStop(0, '#d2400f'); bg.addColorStop(1, '#8f1f0a'); g.fillStyle = bg; g.fillRect(0, 0, w, h)
+    g.textBaseline = 'middle'; g.textAlign = 'center'; num(40); g.fillStyle = '#5df0a0'
+    for (let k = 0; k < N; k++) g.fillText(k + 1, x0 + wn + cw * (k + 0.5), 42)
+    ko(36); g.fillText('합계', w - x0 - wt / 2, 42)
+    d.rows.forEach((p, i) => {
+      const y = y0 + i * (rh + 8), plate = g.createLinearGradient(0, y, 0, y + rh)
+      plate.addColorStop(0, p.on ? '#ffb43a' : '#f0641e'); plate.addColorStop(1, p.on ? '#e07a10' : '#a82a0a'); g.fillStyle = plate; g.fillRect(x0, y, wn, rh); g.fillRect(w - x0 - wt, y, wt, rh)
+      g.fillStyle = '#fff'; g.textAlign = 'center'; ko(54); g.fillText(p.name, x0 + wn / 2, y + rh / 2 + 3, wn - 16); num(66); g.fillText(p.total, w - x0 - wt / 2, y + rh / 2 + 2, wt - 14)
+      p.cells.forEach((c, k) => {
+        const x = x0 + wn + cw * k, now = p.on && k + 1 === p.now, q = g.createLinearGradient(0, y, 0, y + rh)
+        q.addColorStop(0, now ? '#ffe9a6' : '#eaf4f7'); q.addColorStop(1, now ? '#ffc84a' : '#a9c5d0'); g.fillStyle = q; g.fillRect(x + 1.5, y, cw - 3, rh)
+        const u = c.m.length; num(u > 2 ? 36 : 46)
+        c.m.forEach((t, j) => { g.fillStyle = c.red[j] ? '#d3141e' : '#12161d'; g.fillText(t, x + cw * (j + 0.5) / u, y + rh * 0.29) })
+        num(46); g.fillStyle = '#12161d'; g.fillText(c.cum ?? '', x + cw / 2, y + rh * 0.73, cw - 8)
+      })
+    })
+    const fy = h - 58
+    g.textAlign = 'left'; ko(52); g.fillStyle = '#fff'; g.fillText(d.who, x0 + 6, fy + 4)
+    g.textAlign = 'right'; ko(38); g.fillStyle = '#5df0a0'; g.fillText('km/h', w - x0 - 6, fy + 4); num(48); g.fillStyle = '#ffe27a'; g.fillText(d.kmh, w - x0 - 104, fy + 2)
+    if (n > 1) { ko(38); g.fillStyle = '#5df0a0'; g.fillText('점수 차', w - 440, fy + 4); g.strokeStyle = '#ffe27a'; g.lineWidth = 4; g.strokeRect(w - 424, fy - 34, 112, 68); num(48); g.textAlign = 'center'; g.fillStyle = '#fff'; g.fillText(d.gap, w - 368, fy + 2) }
   }
   players() {
     const tex = canvas(8, 512, (g, w, h) => {
@@ -305,16 +325,18 @@ export class Scene {
   render(dt) {
     this.time += dt
     this.led.color.lerp(this.ledTo, Math.min(1, dt * 4)); if (this.lit > 0) { this.lit -= dt; const k = 0.55 + 0.45 * Math.sin(this.time * 22); this.led.color.copy(this.ledTo).multiplyScalar(0.4 + k); this.key.intensity = 9 + 7 * k * Math.max(0, this.lit / 2.6) } else this.key.intensity = 9
-    if (this.show > 0) { this.show -= dt; this.paint() }
+    if (this.show > 0 && (this.show -= dt) <= 0) this.paint()
     this.shade()
     let e, l, fov = this.fov, k = this.fly > 0 ? 2.6 : 4; this.fly -= dt
     if (this.mode === 'home') { const t = calm ? 0 : Math.sin(this.time * 0.13); const far = this.cam.aspect < 0.9; e = [0.95 + t * 0.25, far ? 0.75 : 0.62, -L + (far ? 5.4 : 3.9)]; l = [0.02, far ? 0.3 : 0.62, -L]; fov = Math.max(36, this.fov * 0.9); k = 2 }
     else if (this.mode === 'aim') { const x = this.ballX ?? 0; const tall = this.cam.aspect < 0.8; e = [x * 0.35, tall ? 1.95 : 1.75, tall ? 3.15 : 4.1]; l = [x * 0.12, 0.05, tall ? -4.6 : -3.9] }
-    else { const z = Math.max(this.ballZ ?? 0, -L + 0.4); const tall = this.cam.aspect < 0.8, near = z < -L * 0.5; e = [0, 1.3, Math.max(z + 3.2, -L + (tall ? 5.3 : 4.5))]; l = [0, near ? (tall ? 0.62 : 0.86) : 0.2, Math.max(-L - 0.3, z - 5)]; k = 5 }
+    else { const z = Math.max(this.ballZ ?? 0, -L + 0.4); const tall = this.cam.aspect < 0.8, near = z < -L * 0.5; e = [0, 1.3, Math.max(z + 3.2, -L + (tall ? 5.3 : 4.7))]; l = [0, near ? (tall ? 0.62 : 0.98) : 0.2, Math.max(-L - 0.3, z - 5)]; k = 5 }
     const f = this.snap ? 1 : 1 - Math.exp(-dt * k); this.snap = false
     this.eye.lerp(new THREE.Vector3(...e), f); this.look.lerp(new THREE.Vector3(...l), f)
     this.cam.fov += (fov - this.cam.fov) * f
-    this.cam.position.copy(this.eye); this.cam.lookAt(this.look); this.cam.updateProjectionMatrix()
+    this.cam.position.copy(this.eye)
+    if (this.shake > 0) { this.shake = Math.max(0, this.shake - dt * 3); if (!calm) { const k = this.shake ** 2 * 0.045; this.cam.position.y += Math.sin(this.time * 95) * k; this.cam.position.x += Math.sin(this.time * 71) * k * 0.5 } }
+    this.cam.lookAt(this.look); this.cam.updateProjectionMatrix()
     if (this.conf.visible) {
       const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), one = new THREE.Vector3(1, 1, 1)
       let any = false
