@@ -1,7 +1,7 @@
-import { play, whoseTurn, bits, ALL } from './rules.js'
-import { ready, Sim, choose, LW, R, L, STEP, VMIN, VMAX, AMAX, SPOTS } from './physics.js'
-import { Scene, BALLS } from './scene.js'
-import { connect } from './net.js'
+import { play, whoseTurn, bits, ALL } from './rules.js?v=3'
+import { ready, Sim, choose, LW, R, L, STEP, VMIN, VMAX, AMAX, SPOTS } from './physics.js?v=3'
+import { Scene, BALLS } from './scene.js?v=3'
+import { connect } from './net.js?v=3'
 
 const $ = (id) => document.getElementById(id), clamp = (v, a, b) => Math.max(a, Math.min(b, v))
 const orb = (i) => `radial-gradient(circle at 34% 28%,#fff 0 4%,${BALLS[i][1]} 18%,${BALLS[i][0]} 62%)`

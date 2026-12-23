@@ -32,6 +32,6 @@
 | `net.js` | 온라인 연결 |
 | `main.js` | 조작, 소리, 게임 진행 |
 
-빌드 과정이 없습니다. `npm start`로 띄워 보고, `npm test`로 규칙과 물리를 시험합니다(1분쯤 걸림). `main`에 올리면 GitHub Pages에 반영됩니다.
+빌드 과정이 없습니다. `npm start`로 띄워 보고, `npm test`로 규칙과 물리를 시험합니다(1분쯤 걸림). `main`에 올리면 GitHub Pages에 반영됩니다. 고친 뒤에는 파일 안의 `?v=3` 숫자를 모두 올려야 방문자에게 옛 파일이 남지 않습니다.
 
 [pool-3d](https://github.com/xxoyeon-22/pool-3d)의 조작 방식에서 아이디어를 얻었습니다.

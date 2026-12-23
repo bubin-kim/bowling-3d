@@ -1,6 +1,6 @@
 // 볼링장 그리기. 게임 규칙은 모른다.
 import * as THREE from 'three'
-import { L, LW, GUT, R, SPOTS, PIN_H, DECK_END, pinR, path } from './physics.js'
+import { L, LW, GUT, R, SPOTS, PIN_H, DECK_END, pinR, path } from './physics.js?v=3'
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
 const C = { led: '#ffdca0', cream: '#fff1d6' }

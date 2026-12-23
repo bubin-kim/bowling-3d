@@ -1,6 +1,6 @@
 // 공과 핀의 물리. 한 번 던질 때마다 새 세계를 만들어 같은 입력이면 같은 결과가 나오게 한다.
 import RAPIER from '@dimforge/rapier3d-compat'
-import { ALL } from './rules.js'
+import { ALL } from './rules.js?v=3'
 
 export const L = 11, LW = 0.527, GUT = 0.235, R = 0.1085, STEP = 1 / 120
 export const VMIN = 4.6, VMAX = 9.6, AMAX = 0.075

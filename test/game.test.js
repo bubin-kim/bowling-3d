@@ -1,6 +1,6 @@
 import assert from 'node:assert'
-import { play, whoseTurn, bits, ALL } from '../rules.js'
-import { ready, Sim, choose, L, STEP, solveAngle } from '../physics.js'
+import { play, whoseTurn, bits, ALL } from '../rules.js?v=3'
+import { ready, Sim, choose, L, STEP, solveAngle } from '../physics.js?v=3'
 const X = ALL
 assert.equal(play(Array(12).fill(X)).total, 300); assert(play(Array(12).fill(X)).done)
 assert.equal(play(Array(21).fill(0).map((_, i) => i % 2 ? 992 : 31)).total, 150)
