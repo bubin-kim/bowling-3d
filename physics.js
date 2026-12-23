@@ -1,6 +1,6 @@
 // 공과 핀의 물리. 한 번 던질 때마다 새 세계를 만들어 같은 입력이면 같은 결과가 나오게 한다.
 import RAPIER from '@dimforge/rapier3d-compat'
-import { ALL } from './rules.js?v=3'
+import { ALL } from './rules.js?v=4'
 
 export const L = 11, LW = 0.527, GUT = 0.235, R = 0.1085, STEP = 1 / 120
 export const VMIN = 4.6, VMAX = 9.6, AMAX = 0.075
@@ -154,6 +154,10 @@ export class Sim {
   }
   free() { this.w.free() }
 }
+
+const tri = (k) => (Math.random() + Math.random() - 1) * k
+/** 손에서 풀리며 걸리는 회전. 오른손잡이처럼 왼쪽으로 휘는 게 보통이고, 가끔 크게 엇나간다 */
+export const spin = () => -0.42 + tri(0.6) + (Math.random() < 0.18 ? tri(2) : 0)
 
 /** 컴퓨터가 어떻게 던질지 고른다. err는 조준 오차(라디안), rnd는 0~1 */
 export function choose(up, err, rnd = Math.random) {

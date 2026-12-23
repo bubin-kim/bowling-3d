@@ -1,6 +1,6 @@
 // 볼링장 그리기. 게임 규칙은 모른다.
 import * as THREE from 'three'
-import { L, LW, GUT, R, SPOTS, PIN_H, DECK_END, pinR, path } from './physics.js?v=3'
+import { L, LW, GUT, R, SPOTS, PIN_H, DECK_END, pinR, path } from './physics.js?v=4'
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
 const C = { led: '#ffdca0', cream: '#fff1d6' }
@@ -50,7 +50,7 @@ export class Scene {
     s.environment = this.env(); s.environmentIntensity = 0.5
     this.cam = new THREE.PerspectiveCamera(34, 1, 0.05, 60)
     this.eye = new THREE.Vector3(0, 1.35, 3.3); this.look = new THREE.Vector3(0, 0.1, -6)
-    this.mode = 'home'; this.time = 0; this.fly = 0; this.lit = 0; this.off = { x: 0, y: 0 }
+    this.mode = 'home'; this.time = 0; this.fly = 0; this.lit = 0; this.show = 0; this.off = { x: 0, y: 0 }
     s.add(new THREE.HemisphereLight('#aab6e6', '#3a2418', 0.75))
     const sun = new THREE.DirectionalLight('#ffd9a8', 1.35)
     sun.position.set(0.9, 7, 1.5); sun.target.position.set(0, 0, -5.4)
@@ -61,7 +61,7 @@ export class Scene {
     this.key = light('#fff0d6', 9, 4.2, 0, 0.78, -L + 0.85)
     for (const x of [-PITCH, PITCH]) light('#ffe2bd', 2.2, 3, x, 0.75, -L + 0.8)
     light('#ffd7a0', 7, 7, 0, 3, 1.2)
-    this.building(); this.players()
+    this.building(); this.screens(); this.players()
     new ResizeObserver(() => this.resize()).observe(el)
     this.resize()
   }
@@ -153,6 +153,44 @@ export class Scene {
     const vm = new THREE.MeshBasicMaterial({ map: vent, toneMapped: false })
     for (let i = -7; i <= 7; i++) for (const k of [1, -1]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(PITCH / 3, 0.42), vm); m.scale.y = k; m.position.set(i * PITCH / 3, k * (y0 + 0.24), mz + 0.08); this.s.add(m) }
   }
+  /** 레인 위 전광판 */
+  screens() {
+    const c = document.createElement('canvas'); c.width = 1024; c.height = 400
+    this.tv = c.getContext('2d'); this.tvT = new THREE.CanvasTexture(c); this.tvT.colorSpace = THREE.SRGBColorSpace; this.tvT.anisotropy = 4
+    const idle = canvas(512, 200, (g, w, h) => { g.fillStyle = '#0a0f22'; g.fillRect(0, 0, w, h); for (let i = 6; i > 0; i--) { g.strokeStyle = `hsla(${190 + i * 22} 60% 55% / .3)`; g.lineWidth = 7; g.beginPath(); g.arc(w / 2, h * 1.05, i * 34, Math.PI, 0); g.stroke() } })
+    for (const i of [-2, -1, 0, 1, 2]) {
+      const z = -L + 0.66, y = 1.66
+      this.mesh(new THREE.BoxGeometry(1.72, 0.7, 0.07), new THREE.MeshStandardMaterial({ color: '#0b0c16', roughness: 0.35 }), i * PITCH, y, z)
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(1.64, 0.64), new THREE.MeshBasicMaterial({ map: i ? idle : this.tvT, toneMapped: false })); m.position.set(i * PITCH, y, z + 0.04); this.s.add(m)
+    }
+    this.board([], ''); document.fonts?.load("60px Jua", '볼링나컴퓨터선후공프레임스트라이크스페어더블터키보너스다음두한번이점수나경기끝연속!0123456789+').then(() => this.paint()).catch(() => {})
+  }
+  board(rows, label) { this.rows = rows; this.label = label; if (!(this.show > 0)) this.paint() }
+  flash(t, sub) { this.say = [t, sub]; this.show = 2.4; this.paint() }
+  paint() {
+    const g = this.tv, w = 1024, h = 400, F = (n) => { g.font = `${n}px Jua, sans-serif` }
+    g.textBaseline = 'middle'; g.fillStyle = '#0a0f22'; g.fillRect(0, 0, w, h)
+    if (this.show > 0) {
+      const t = 2.4 - this.show
+      for (let i = 9; i >= 0; i--) { g.fillStyle = ['#ff8f4d', '#ffcf6b', '#1f8f96', '#0c2f55', '#e8505b'][(i + 50 - Math.floor(t * 7)) % 5]; g.beginPath(); g.arc(w / 2, h / 2, (i + (t * 7) % 1) * 66 + 8, 0, 7); g.fill() }
+      const k = 1 + 0.06 * Math.sin(t * 14); g.textAlign = 'center'; g.save(); g.translate(w / 2, h * 0.43); g.scale(k, k); F(this.say[0].length > 6 ? 120 : 170); g.lineJoin = 'round'; g.lineWidth = 26; g.strokeStyle = '#1a1024'; g.strokeText(this.say[0], 0, 0); g.fillStyle = '#fff6de'; g.fillText(this.say[0], 0, 0); g.restore()
+      F(64); g.lineJoin = 'round'; g.lineWidth = 20; g.strokeStyle = '#1a1024'; g.strokeText(this.say[1], w / 2, h * 0.82); g.fillStyle = '#ffe08a'; g.fillText(this.say[1], w / 2, h * 0.82)
+    } else if (!this.rows.length) {
+      for (let i = 7; i > 0; i--) { g.strokeStyle = `hsl(${14 + i * 24} 70% ${46 + i * 3}%)`; g.lineWidth = 15; g.beginPath(); g.arc(w / 2, h * 1.06, 100 + i * 38, Math.PI, 0); g.stroke() }
+      g.textAlign = 'center'; F(120); g.fillStyle = '#fff6de'; g.fillText('볼링', w / 2, h * 0.8)
+    } else {
+      const n = this.rows.length, H = (h - 84) / n
+      g.fillStyle = '#152046'; g.fillRect(0, 0, w, 76); g.textAlign = 'center'; F(48); g.fillStyle = '#ffd68a'; g.fillText(this.label, w / 2, 41)
+      this.rows.forEach((p, i) => {
+        const y = 84 + H * (i + 0.5)
+        if (p.on && n > 1) { g.fillStyle = 'rgba(255,214,138,.16)'; g.fillRect(0, 84 + H * i, w, H) }
+        g.fillStyle = p.color; g.beginPath(); g.arc(78, y, 30, 0, 7); g.fill()
+        g.textAlign = 'left'; F(76); g.fillStyle = '#fff1d6'; g.fillText(p.name, 136, y + 4, 520)
+        g.textAlign = 'right'; F(n > 1 ? 132 : 200); g.fillStyle = p.on ? '#ffd68a' : '#fff1d6'; g.fillText(p.score, w - 50, y + 6)
+      })
+    }
+    this.tvT.needsUpdate = true
+  }
   players() {
     const tex = canvas(8, 512, (g, w, h) => {
       const b = (a, c, col) => { g.fillStyle = col; g.fillRect(0, h * (1 - c), w, h * (c - a)) }
@@ -220,9 +258,9 @@ export class Scene {
     this.put(this.ball, new THREE.Vector3(aim.x, R, 0), q.setFromEuler(new THREE.Euler(-0.5, 0.35, 0)))
     this.ballX = aim.x
     if (!guide) return
-    const p = path(aim, -L * 0.93), M = new THREE.Matrix4(), S = new THREE.Vector3()
+    const p = path({ ...aim, s: 0 }, -L * 0.5), M = new THREE.Matrix4(), S = new THREE.Vector3()
     for (let i = 0; i < 18; i++) {
-      const [x, z] = p[Math.min(p.length - 1, Math.floor((i + 0.9) / 18.5 * p.length))], k = 1.2 - i / 30
+      const [x, z] = p[Math.min(p.length - 1, Math.floor((i + 0.9) / 18.5 * p.length))], k = (1.2 - i / 30) * Math.min(1, (18 - i) / 6)
       M.makeScale(k, 1, k * 1.7).setPosition(x, 0.004, z - 0.12); this.dots.setMatrixAt(i, M)
     }
     this.dots.instanceMatrix.needsUpdate = true
@@ -267,11 +305,12 @@ export class Scene {
   render(dt) {
     this.time += dt
     this.led.color.lerp(this.ledTo, Math.min(1, dt * 4)); if (this.lit > 0) { this.lit -= dt; const k = 0.55 + 0.45 * Math.sin(this.time * 22); this.led.color.copy(this.ledTo).multiplyScalar(0.4 + k); this.key.intensity = 9 + 7 * k * Math.max(0, this.lit / 2.6) } else this.key.intensity = 9
+    if (this.show > 0) { this.show -= dt; this.paint() }
     this.shade()
     let e, l, fov = this.fov, k = this.fly > 0 ? 2.6 : 4; this.fly -= dt
     if (this.mode === 'home') { const t = calm ? 0 : Math.sin(this.time * 0.13); const far = this.cam.aspect < 0.9; e = [0.95 + t * 0.25, far ? 0.75 : 0.62, -L + (far ? 5.4 : 3.9)]; l = [0.02, far ? 0.3 : 0.62, -L]; fov = Math.max(36, this.fov * 0.9); k = 2 }
     else if (this.mode === 'aim') { const x = this.ballX ?? 0; const tall = this.cam.aspect < 0.8; e = [x * 0.35, tall ? 1.95 : 1.75, tall ? 3.15 : 4.1]; l = [x * 0.12, 0.05, tall ? -4.6 : -3.9] }
-    else { const z = Math.max(this.ballZ ?? 0, -L + 0.4); e = [0, 1.25, Math.max(z + 3.2, -L + 3.5)]; l = [0, 0.2, Math.max(-L - 0.3, z - 5)]; k = 5 }
+    else { const z = Math.max(this.ballZ ?? 0, -L + 0.4); const tall = this.cam.aspect < 0.8, near = z < -L * 0.5; e = [0, 1.3, Math.max(z + 3.2, -L + (tall ? 5.3 : 4.5))]; l = [0, near ? (tall ? 0.62 : 0.86) : 0.2, Math.max(-L - 0.3, z - 5)]; k = 5 }
     const f = this.snap ? 1 : 1 - Math.exp(-dt * k); this.snap = false
     this.eye.lerp(new THREE.Vector3(...e), f); this.look.lerp(new THREE.Vector3(...l), f)
     this.cam.fov += (fov - this.cam.fov) * f

@@ -5,12 +5,13 @@ export const bits = (m) => { let n = 0; for (; m; m &= m - 1) n++; return n }
 /** masks: 던질 때마다 쓰러진 핀(비트). 프레임별 기록과 지금 서 있는 핀을 돌려준다 */
 export function play(masks, N = 10) {
   const frames = [], rolls = []
-  let f = null, up = ALL
+  let f = null, up = ALL, fresh = true // fresh: 새로 세운 핀에 던지는 첫 공
   for (const m of masks) {
-    if (!f) { f = { r: [], marks: [], at: rolls.length, cum: null }; frames.push(f); up = ALL }
-    const last = frames.length === N, d = m & up, n = bits(d), fresh = up === ALL
+    if (!f) { f = { r: [], marks: [], at: rolls.length, cum: null }; frames.push(f); up = ALL; fresh = true }
+    const last = frames.length === N, d = m & up, n = bits(d)
     up &= ~d
     f.marks.push(fresh && n === 10 ? 'X' : !fresh && up === 0 ? '/' : n ? String(n) : '-')
+    fresh = up === 0
     f.r.push(n); rolls.push(n)
     if (last) {
       if (up === 0) up = ALL
@@ -32,6 +33,17 @@ export function play(masks, N = 10) {
   }
   const complete = frames.filter((x) => x.done).length
   return { frames, up, complete, done: complete === N, total: sum, pins: rolls.reduce((x, y) => x + y, 0), mid: !!frames.at(-1) && !frames.at(-1).done }
+}
+/** 지금까지 번 점수. 스트라이크는 다음 두 번, 스페어는 다음 한 번의 핀이 보너스로 바로 더해진다. gain은 마지막 투구의 보너스 */
+export function live(masks, N = 10) {
+  const { frames, pins } = play(masks, N)
+  let owe = [], bonus = 0, gain = 0
+  frames.forEach((f, i) => f.r.forEach((n, k) => {
+    gain = n * owe.length; bonus += gain
+    owe = owe.map((x) => x - 1).filter(Boolean)
+    if (i < N - 1) { if (f.marks[k] === 'X') owe.push(2); else if (f.marks[k] === '/') owe.push(1) }
+  }))
+  return { score: pins + bonus, gain, owe: owe.length }
 }
 /** 두 사람이 한 프레임씩 번갈아 친다 */
 export function whoseTurn(states) {
