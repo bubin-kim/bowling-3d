@@ -155,14 +155,13 @@ export class Sim {
   free() { this.w.free() }
 }
 
-/** 컴퓨터가 어떻게 던질지 고른다. rnd는 0~1 */
-export function choose(up, level, rnd = Math.random) {
+/** 컴퓨터가 어떻게 던질지 고른다. err는 조준 오차(라디안), rnd는 0~1 */
+export function choose(up, err, rnd = Math.random) {
   const g = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd())
-  const err = [0.017, 0.0075, 0.003][level]
   let shot
   if (up === ALL) {
     const side = rnd() < 0.8 ? 1 : -1
-    shot = { x: side * (0.12 + rnd() * 0.1), v: 7.2 + rnd() * 0.8, s: -side * (0.15 + 0.1 * level) }
+    shot = { x: side * (0.12 + rnd() * 0.1), v: 7.2 + rnd() * 0.8, s: -side * 0.25 }
     shot.a = solveAngle(shot, side * (0.06 + 0.1 * Math.abs(shot.s)), -L + 0.14)
   } else {
     const on = SPOTS.filter((_, i) => up >> i & 1), f = on[0], rest = on.slice(1)

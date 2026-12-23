@@ -4,10 +4,11 @@ import { Scene, BALLS } from './scene.js'
 import { connect } from './net.js'
 
 const $ = (id) => document.getElementById(id), clamp = (v, a, b) => Math.max(a, Math.min(b, v))
-const orb = (i) => `radial-gradient(circle at 34% 28%,#fff 0 5%,${BALLS[i][1]} 16%,${BALLS[i][0]} 58%)`
+const orb = (i) => `radial-gradient(circle at 34% 28%,#fff 0 4%,${BALLS[i][1]} 18%,${BALLS[i][0]} 62%)`
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem('bowl:' + k)) ?? d } catch { return d } }
 const save = (k, v) => { try { localStorage.setItem('bowl:' + k, JSON.stringify(v)) } catch {} }
 const pick = (name) => document.querySelector(`input[name=${name}]:checked`).value
+const FRAMES = 5
 const TURN = 45
 
 // ---------- 소리 ----------
@@ -46,7 +47,7 @@ function tune(notes) {
 const scene = new Scene($('stage'))
 let G = null      // 지금 경기 { mode, N, ps: [{ name, ball, masks }], phase }
 let sim = null, acc = 0, slow = 0, phaseT = 0
-let aim = { x: 0, a: 0, v: 7, s: 0 }, power = 0
+let aim = { x: 0, a: 0, v: 7.5, s: 0 }
 let demoWait = 0.6
 let net = null, on = null // 온라인 { opp, g, shots, again }
 const st = (i) => play(G.ps[i].masks, G.N)
@@ -71,24 +72,29 @@ function next() {
   if (t < 0) return finish()
   const changed = t !== G.turn || !st(t).mid
   G.turn = t; G.phase = 'aim'; phaseT = 0
-  if (changed) { aim = { x: 0, a: 0, v: 7, s: 0 }; $('spin').value = 0 } else aim.a = 0
-  G.plan = kind(t) === 'cpu' ? choose(st(t).up, G.lv ?? +pick('lv')) : null
+  if (changed) aim = { x: 0, a: 0, v: 7.5, s: 0 }; else aim.a = 0
+  G.plan = kind(t) === 'cpu' ? choose(st(t).up, nerve()) : null
   if (G.plan) aim = { x: 0, a: 0, v: G.plan.v, s: 0 }
-  scene.setBall(G.ps[t].ball); $('spin').style.setProperty('--orb', orb(G.ps[t].ball)); scene.mode = 'aim'
-  setPower(0); draw()
+  drag = null; scene.setBall(G.ps[t].ball); scene.tint(G.ps.length > 1 ? G.ps[t].ball : null); scene.mode = 'aim'
+  draw()
+}
+/** 컴퓨터의 조준 오차. 중상 실력이 기본이고, 점수가 벌어지면 조금 흔들리거나 더 집중해서 끝까지 접전이 되게 한다 */
+function nerve() {
+  const s = G.ps.map((_, i) => st(i)), lead = Math.max(s[1].total, s[1].pins) - Math.max(s[0].total, s[0].pins)
+  return lead > 22 ? 0.017 : lead > 8 ? 0.0105 : lead < -28 ? 0.0032 : lead < -10 ? 0.0044 : 0.0062
 }
 const pack = (q) => [Math.round(q.x * 1e4), Math.round(q.a * 1e5), Math.round(q.v * 1e3), Math.round(q.s * 1e3)]
 const unpack = (q) => ({ x: clamp(q[0] / 1e4, -LW + R, LW - R), a: clamp(q[1] / 1e5, -0.12, 0.12), v: clamp(q[2] / 1e3, 3.5, 11), s: clamp(q[3] / 1e3, -1, 1) })
 function throwIt(q) { // 사람 손처럼 아주 조금씩 다르게
   const j = (k) => (Math.random() + Math.random() - 1) * k
-  const p = pack({ ...q, a: q.a + (kind(G.turn) === 'cpu' ? 0 : j(0.0035)), v: q.v * (1 + j(0.015)) })
+  const p = pack({ ...q, a: q.a + (kind(G.turn) === 'cpu' ? 0 : j(0.003)), v: q.v * (1 + j(0.015)) })
   if (G.mode === 'net') { on.shots.push([...p, -1]); tell() }
   release(p)
 }
 function release(p) {
   sim = new Sim(st(G.turn).up, unpack(p)); acc = 0; slow = 0
   G.phase = 'roll'; scene.mode = 'roll'; scene.ballZ = 0
-  if (kind(G.turn) === 'me' && G.tip < 3) save('tip', ++G.tip)
+  if (kind(G.turn) === 'me' && G.tip < 2) save('tip', ++G.tip)
   draw()
 }
 function drop() { sim?.free(); sim = null }
@@ -99,15 +105,15 @@ function settled(down) {
   if (mark === 'X') {
     const all = s.frames.flatMap((f) => f.marks); let run = 0
     while (all.at(-1 - run) === 'X') run++
-    shout(['스트라이크!', '더블!', '터키!'][run - 1] ?? `${run}연속!`); scene.party(); tune([523, 659, 784, 1047])
-  } else if (mark === '/') { shout('스페어!'); tune([523, 784]) }
+    shout(['스트라이크', '더블', '터키'][run - 1] ?? `${run}연속 스트라이크`); scene.party(); tune([523, 659, 784, 1047])
+  } else if (mark === '/') { shout('스페어'); tune([523, 784]) }
   else if (sim.gutter && !bits(down)) shout('거터')
   else shout(`${bits(down & before)}핀`)
   G.phase = 'clear'; sim.startClear(down & before, s.up)
   draw()
 }
 function finish(left) {
-  G.phase = 'over'; draw()
+  G.phase = 'over'; $('shout').classList.remove('go2'); $('sheet').hidden = true; draw()
   const [a, b] = G.ps.map((_, i) => st(i).total)
   let t, m
   $('overS').replaceChildren(...G.ps.map((p, i) => { const d = document.createElement('div'), o = document.createElement('i'), n = document.createElement('span'), b = document.createElement('b'); o.style.background = orb(p.ball); n.textContent = p.name; b.textContent = st(i).total; d.append(o, n, b); return d }))
@@ -125,24 +131,23 @@ function finish(left) {
 // ---------- 화면 ----------
 function show(s) {
   document.body.dataset.screen = s
-  if (s !== 'game') { scene.mode = 'home'; scene.setBall(+pick('skin')) }
+  if (s !== 'game') { scene.mode = 'home'; scene.setBall(+pick('skin')); scene.tint(null) }
   place()
 }
 function place() {
   const home = document.body.dataset.screen !== 'game', narrow = innerWidth <= 700
-  scene.shift(home && !narrow ? (Math.min(400, innerWidth * 0.44) + 24) / innerWidth / 2 : 0, home && narrow ? -0.36 : !home && innerHeight < 480 ? -0.06 : 0)
+  scene.shift(home && !narrow ? 0.17 : 0, home && narrow ? -0.24 : 0)
 }
 addEventListener('resize', place)
-function shout(t) { const e = $('shout'); e.firstElementChild.textContent = t; e.classList.toggle('big', /!$/.test(t)); e.classList.remove('go2'); void e.offsetWidth; e.classList.add('go2') }
+function shout(t) { const e = $('shout'); e.firstElementChild.textContent = t; e.classList.toggle('big', /스|더블|터키/.test(t)); e.classList.remove('go2'); void e.offsetWidth; e.classList.add('go2') }
 function draw() {
   if (!G) return
-  $('board').className = G.N === 10 ? 'ten' : ''
-  $('board').replaceChildren(...G.ps.map((p, i) => {
+    $('board').replaceChildren(...G.ps.map((p, i) => {
     const s = st(i), row = document.createElement('div'), live = G.phase !== 'over' && i === G.turn
     row.className = 'row' + (live ? ' on' : '')
     const who = Object.assign(document.createElement('div'), { className: 'who' }), nm = Object.assign(document.createElement('span'), { textContent: p.name }), dot = document.createElement('i')
     dot.style.background = orb(p.ball); who.append(dot, nm)
-    const sm = document.createElement('small'); if (i === G.turn) sm.id = 'clock'; sm.textContent = live ? '던질 차례' : ''; nm.append(sm)
+    const sm = document.createElement('small'); sm.textContent = live ? '던질 차례' : ''; nm.append(sm)
     const fr = Object.assign(document.createElement('div'), { className: 'fr' })
     for (let k = 0; k < G.N; k++) {
       const f = s.frames[k], c = document.createElement('div'), b = document.createElement('b'), t = document.createElement('span')
@@ -153,88 +158,95 @@ function draw() {
     row.append(who, fr, Object.assign(document.createElement('div'), { className: 'tot', textContent: Math.max(s.total, s.pins) }))
     return row
   }))
-  $('tools').hidden = $('dock').hidden = G.phase === 'over'
-  const up = G.phase === 'over' ? 0 : st(G.turn).up
-  $('deck').innerHTML = SPOTS.map(([x, z], i) => `<circle cx="${50 + x * 84}" cy="${70 + (z + L) * 74}" r="8.5" stroke="#3a1420" stroke-width="2.5" fill="${up >> i & 1 ? '#fffaf0' : 'transparent'}" opacity="${up >> i & 1 ? 1 : 0.28}"/>`).join('')
-  $('tools').classList.toggle('off', !mine()); $('spin').disabled = !mine()
+  $('hud').hidden = G.phase === 'over'
+  const s = st(G.turn), max = (i) => Math.max(st(i).total, st(i).pins), over = G.phase === 'over'
+  $('fr').textContent = `${Math.min(G.N, s.complete + 1)}/${G.N}`
+  $('sc').replaceChildren(...G.ps.map((p, i) => {
+    const e = Object.assign(document.createElement('span'), { className: !over && i === G.turn && G.ps.length > 1 ? 'on' : '' }), b = document.createElement('b')
+    e.textContent = G.ps.length > 1 ? p.name + ' ' : '점수 '; b.textContent = max(i); e.append(b); return e
+  }))
+  $('deck').innerHTML = SPOTS.map(([x, z], i) => `<circle cx="${50 + x * 92}" cy="${76 + (z + L) * 80}" r="9.5" fill="#fff1d6" opacity="${s.up >> i & 1 ? 1 : 0.2}"/>`).join('')
+  $('deck').style.visibility = s.mid && !over ? '' : 'hidden'
+  if (!(G.phase === 'aim' && G.mode === 'net')) $('clockbox').textContent = ''
   status()
 }
+let slowTip = 0
 function status() {
-  let t = ''
+  let t = '', hand = false
   if (G?.phase === 'aim') {
-    const k = kind(G.turn)
-    if (k !== 'me') t = `${G.ps[G.turn].name} 조준 중`
-    else if (power > 0.02) t = `힘 ${Math.round(power * 100)}%, 놓으면 던져요`
-    else if (G.tip === 0) t = '화면을 끌어 방향을 맞추세요'
-    else if (G.tip === 1) t = '공을 잡고 끌면 자리를 옮겨요'
-    else if (G.tip === 2) t = '1번 핀 바로 옆을 노리면 스트라이크!'
-    else if (G.mode === 'two') t = `${G.ps[G.turn].name} 차례`
+    if (kind(G.turn) !== 'me') t = `${G.ps[G.turn].name} 차례`
+    else if (slowTip) t = '더 빠르게 튕겨 보세요'
+    else if (G.tip === 1) t = '옆으로 끌면 자리와 방향이 바뀌어요'
+    else { t = G.mode === 'two' ? `${G.ps[G.turn].name}, 위로 튕겨서 던지세요` : '위로 튕겨서 던지세요'; hand = true }
   }
-  $('say').textContent = t
+  $('say').firstElementChild.hidden = !hand; $('say').lastElementChild.textContent = t; $('say').hidden = !t
 }
 
 // ---------- 조작 ----------
 let drag = null
 const cv = scene.r.domElement
+const onBall = (g) => g && g.z > -1.1 && Math.abs(g.x - aim.x) < 0.42
 cv.addEventListener('pointerdown', (e) => {
+  $('sheet').hidden = true
   if (!mine() || drag) return
-  const g = scene.ground(e.clientX, e.clientY), ball = g && g.z > -0.9 && Math.abs(g.x - aim.x) < 0.45
-  drag = { id: e.pointerId, x: e.clientX, ball, x0: aim.x, a0: aim.a, gx: g?.x, moved: false }
+  const g = scene.ground(e.clientX, e.clientY)
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, ball: onBall(g), x0: aim.x, a0: aim.a, gx: g?.x, side: false, tr: [{ x: e.clientX, y: e.clientY, t: e.timeStamp, ax: aim.x, aa: aim.a }] }
   cv.setPointerCapture(e.pointerId)
 })
 cv.addEventListener('pointermove', (e) => {
-  if (!drag) { if (mine() && e.pointerType === 'mouse') { const g = scene.ground(e.clientX, e.clientY); cv.style.cursor = g && g.z > -0.9 && Math.abs(g.x - aim.x) < 0.45 ? 'grab' : 'ew-resize' } else cv.style.cursor = ''; return }
+  if (!drag) { cv.style.cursor = mine() ? 'grab' : ''; return }
   if (e.pointerId !== drag.id || !mine()) return
-  const dx = e.clientX - drag.x
-  if (Math.abs(dx) > 3) drag.moved = true
-  if (drag.ball) { const g = scene.ground(e.clientX, e.clientY); if (g) aim.x = clamp(drag.x0 + g.x - drag.gx, -LW + R, LW - R) }
-  else aim.a = clamp(drag.a0 + dx * 0.00028, -AMAX, AMAX)
-  sendAim()
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y
+  if (!drag.side && Math.abs(dx) > 9 && Math.abs(dx) > Math.abs(dy) * 1.2) { drag.side = true; drag.x = e.clientX; drag.gx = scene.ground(e.clientX, drag.y)?.x }
+  else if (drag.side) {
+    if (drag.ball) { const g = scene.ground(e.clientX, drag.y); if (g && drag.gx != null) aim.x = clamp(drag.x0 + g.x - drag.gx, -LW + R, LW - R) }
+    else aim.a = clamp(drag.a0 + (e.clientX - drag.x) * 0.0003, -AMAX, AMAX)
+    sendAim()
+  }
+  drag.tr.push({ x: e.clientX, y: e.clientY, t: e.timeStamp, ax: aim.x, aa: aim.a })
+  if (drag.tr.length > 60) drag.tr.shift()
 })
-const undrag = (e) => { if (drag?.id === e.pointerId) drag = null }
-cv.addEventListener('pointerup', undrag); cv.addEventListener('pointercancel', undrag)
-$('spin').addEventListener('input', () => { if (mine()) { let v = +$('spin').value; if (Math.abs(v) < 6) v = 0; aim.s = v / 100; sendAim() } })
-
-const pw = $('power')
-let pull = null
-function setPower(v) {
-  power = clamp(v, 0, 1); aim.v = power ? VMIN + (VMAX - VMIN) * power : aim.v
-  const h = pw.clientHeight - 56
-  pw.querySelector('.fill').style.height = power ? power * h + 50 + 'px' : 0
-  pw.querySelector('.grip').style.transform = `translateY(${power * h}px)`
-  pw.setAttribute('aria-valuenow', Math.round(power * 100))
-}
-pw.addEventListener('pointerdown', (e) => { if (mine()) { pull = { id: e.pointerId, y: e.clientY }; pw.setPointerCapture(e.pointerId) } })
-pw.addEventListener('pointermove', (e) => { if (pull?.id === e.pointerId && mine()) { setPower((e.clientY - pull.y) / (pw.clientHeight - 56)); status(); sendAim() } })
-pw.addEventListener('pointerup', (e) => { if (pull?.id !== e.pointerId) return; pull = null; if (power > 0.05) fire(); else { setPower(0); status() } })
-pw.addEventListener('pointercancel', () => { pull = null; setPower(0); status() })
-function fire() { if (mine()) { throwIt(aim); setPower(0) } }
+/** 손을 뗄 때 위로 튕겼는지 본다. 튕긴 방향이 조준선에서 벗어난 만큼 공도 빗나간다 */
+cv.addEventListener('pointerup', (e) => {
+  if (drag?.id !== e.pointerId) return
+  const tr = drag.tr; drag = null
+  if (!mine()) return
+  const z = { x: e.clientX, y: e.clientY, t: e.timeStamp }
+  let k = tr.length - 1
+  while (k > 0 && z.t - tr[k - 1].t < 260 && tr[k - 1].y >= tr[k].y) k--
+  const f = tr[k], up = f.y - z.y, side = z.x - f.x, H = innerHeight, speed = up / H / Math.max(0.03, (z.t - f.t) / 1000)
+  const tried = tr[0].y - z.y > H * 0.05 && !(up > Math.max(36, H * 0.05) && speed >= 0.35)
+  if (!tried && (up < Math.max(36, H * 0.05) || up < Math.abs(side))) return
+  if (tried) { slowTip = 1; status(); setTimeout(() => { slowTip = 0; status() }, 1600); return }
+  aim.x = f.ax; aim.a = f.aa
+  const off = clamp(Math.atan2(side, up) - scene.slope(aim), -0.6, 0.6)
+  throwIt({ ...aim, a: aim.a + off * 0.04, v: VMIN + 1 + (VMAX - VMIN - 1) * clamp((speed - 0.5) / 2.6, 0, 1), s: 0 })
+})
+cv.addEventListener('pointercancel', () => { drag = null })
 addEventListener('keydown', (e) => {
-  if (!mine() || e.target.matches('button,input:not([type=range])')) return
-  const k = e.key, fine = e.shiftKey ? 1 : 0
-  if (k === 'ArrowLeft' || k === 'ArrowRight') { if (e.target.id === 'spin') return; const d = k === 'ArrowLeft' ? -1 : 1; fine ? aim.x = clamp(aim.x + d * 0.02, -LW + R, LW - R) : aim.a = clamp(aim.a + d * 0.0008, -AMAX, AMAX) }
-  else if (k === 'ArrowDown') setPower(power + 0.04)
-  else if (k === 'ArrowUp') setPower(power - 0.04)
-  else if (k === ' ') { if (!e.repeat) { if (!power) setPower(0.6); fire() } }
+  if (!mine() || e.target.matches('button,input')) return
+  const k = e.key, d = k === 'ArrowLeft' ? -1 : k === 'ArrowRight' ? 1 : 0
+  if (d) e.shiftKey ? aim.x = clamp(aim.x + d * 0.02, -LW + R, LW - R) : aim.a = clamp(aim.a + d * 0.0008, -AMAX, AMAX)
+  else if (k === ' ') { if (!e.repeat) { const n = () => (Math.random() + Math.random() - 1) * 0.007; throwIt({ ...aim, a: aim.a + n(), v: 7.5 }) } }
   else return
-  e.preventDefault(); if (G.phase === 'aim') status(); sendAim()
+  e.preventDefault(); sendAim()
 })
 
 // ---------- 온라인 ----------
 const clean = (s) => String(s ?? '').replace(/[\p{C}\s]+/gu, ' ').trim().slice(0, 8) || '손님'
 let aimAt = 0
 function sendAim() { if (G?.mode === 'net' && Date.now() - aimAt > 120) { aimAt = Date.now(); tell() } }
-function tell() { if (net && on) net.set({ v: 1, name: on.name, ball: on.ball, key: on.key, with: on.opp, seek: !on.live, g: on.g, shots: on.shots, again: on.again, aim: pack(aim) }) }
+function tell() { if (net && on) net.set({ v: 2, name: on.name, ball: on.ball, key: on.key, with: on.opp, seek: !on.live, g: on.g, shots: on.shots, again: on.again, aim: pack(aim) }) }
 async function seek() {
   if (!window.claude?.use && !$('code').value.trim()) $('copy').textContent = '이 페이지 링크 복사'; else $('copy').textContent = '친구 초대 링크 복사'
   $('copy').hidden = true; $('waitT').textContent = '연결 중'; $('waitP').textContent = '잠깐만 기다려 주세요.'
   show('wait')
-  const me = on = { name: clean($('nick').value), ball: +pick('skin'), key: pick('n') + '|' + $('code').value.trim().toLowerCase(), opp: null, g: 1, shots: [], again: 0, live: false }
+  const me = on = { name: clean($('nick').value), ball: +pick('skin'), key: FRAMES + '|' + $('code').value.trim().toLowerCase(), opp: null, g: 1, shots: [], again: 0, live: false }
   try { net ??= await connect() } catch { net = null }
   if (on !== me) return
   if (!net) { $('waitT').textContent = '연결할 수 없어요'; $('waitP').textContent = '온라인 대전은 이 페이지를 공유받아 로그인한 사람끼리 할 수 있어요. 컴퓨터와 대결은 언제든 돼요.'; return }
   $('waitT').textContent = '상대를 기다려요'
-  $('waitP').textContent = $('code').value.trim() ? `친구도 같은 페이지에서 온라인 대전을 고르고, 방 이름 "${$('code').value.trim()}", ${pick('n')}프레임으로 시작하면 바로 붙어요.` : `이 페이지를 연 다른 사람이 온라인 대전 ${pick('n')}프레임을 시작하면 바로 붙어요.`
+  $('waitP').textContent = $('code').value.trim() ? `친구도 같은 페이지에서 온라인 대전을 고르고, 방 이름을 "${$('code').value.trim()}"(으)로 맞추면 바로 붙어요.` : `이 페이지를 연 다른 사람이 온라인 대전을 시작하면 바로 붙어요.`
   $('copy').hidden = !!window.claude?.use
   if (!window.claude?.use) $('waitP').textContent += ' 공개 중계 서버를 쓰니 닉네임에 실명은 쓰지 마세요.'
   tell()
@@ -242,7 +254,7 @@ async function seek() {
 function leaveNet() { if (on) { on.opp = null; on.key = null; on.live = true; tell(); on = null } }
 const okShot = (q) => Array.isArray(q) && q.length === 5 && q.every(Number.isInteger) && q[4] >= -1 && q[4] <= ALL
 function match() { // 서로를 고르면 시작
-  const c = [...net.peers].filter(([, p]) => p.v === 1 && p.key === on.key && (p.with === net.me || (p.seek && !p.with)))
+  const c = [...net.peers].filter(([, p]) => p.v === 2 && p.key === on.key && (p.with === net.me || (p.seek && !p.with)))
   c.sort(([a, p], [b, q]) => (q.with === net.me) - (p.with === net.me) || (a < b ? -1 : 1))
   const to = c[0]?.[0] ?? null
   if (to !== on.opp) { on.opp = to; tell() }
@@ -283,12 +295,12 @@ function tick(dt) {
     const p = G.plan
     if (p) { const k = clamp(phaseT / 1.1, 0, 1), e = k * k * (3 - 2 * k); aim.x = p.x * e; aim.a = p.a * e; aim.s = p.s * e; if (phaseT > 1.6) throwIt(p) }
     else if (G.mode === 'net') {
-      const left = Math.ceil(TURN - phaseT), c = $('clock')
+      const left = Math.ceil(TURN - phaseT), c = $('clockbox')
       if (c) c.textContent = left > 0 ? `${left}초` : ''
-      if (left <= 0 && kind(G.turn) === 'me') { pull = null; aim.v = 7; throwIt(aim); setPower(0) }
+      if (left <= 0 && kind(G.turn) === 'me') throwIt({ ...aim, v: 7.5 })
     }
   }
-  if (home && !sim && (demoWait -= dt) < 0) { sim = new Sim(ALL, choose(ALL, 2)); sim.demo = true; acc = 0 }
+  if (home && !sim && (demoWait -= dt) < 0) { sim = new Sim(ALL, choose(ALL, 0.004)); sim.demo = true; acc = 0 }
   if (sim) {
     const zb = sim.ball.translation().z
     if (!slow && sim.hitAt) slow = 1.1
@@ -317,35 +329,33 @@ setInterval(() => { if (document.hidden && on) for (let i = 0; i < 20; i++) tick
 // ---------- 메뉴 ----------
 $('skins').innerHTML = BALLS.map((_, i) => `<label><input type="radio" name="skin" id="skin${i}" value="${i}" aria-label="공 ${i + 1}"><i style="background:${orb(i)}"></i></label>`).join('')
 const memo = load('menu', {})
-for (const k of ['mode', 'n', 'lv', 'skin']) (document.querySelector(`input[name=${k}][value="${memo[k] ?? { mode: 'cpu', n: 5, lv: 0, skin: 0 }[k]}"]`) ?? {}).checked = true
+;($('skin' + (memo.skin ?? 0)) ?? $('skin0')).checked = true
 $('nick').value = load('nick', '손님' + (10 + Math.floor(Math.random() * 90)))
 if (!window.claude?.use) { // 초대 링크로 들어오면 방 이름과 길이를 채운다
   let h = ''; try { h = decodeURIComponent(location.hash.slice(1)) } catch {}
-  const m = /^(5|10)-(.{1,12})$/.exec(h)
-  if (m) { $('m-net').checked = $('n' + m[1]).checked = true; $('code').value = m[2] }
+  if (h && h.length <= 12) { $('code').value = h; $('netopt').hidden = false; $('modes').hidden = true }
 }
-function menu() {
-  const m = pick('mode'); $('lv').hidden = m !== 'cpu'; $('netopt').hidden = m !== 'net'
-  scene.setBall(+pick('skin')); save('menu', { mode: m, n: pick('n'), lv: pick('lv'), skin: pick('skin') })
-}
+function menu() { scene.setBall(+pick('skin')); save('menu', { skin: pick('skin') }) }
 $('home').addEventListener('change', menu)
-function start() {
-  drop(); const N = +pick('n'), ball = +pick('skin'), other = (ball + 1) % BALLS.length, m = pick('mode')
-  save('nick', $('nick').value)
-  if (m === 'net') return seek()
-  begin(m, N, m === 'solo' ? [{ name: '나', ball }] : m === 'cpu' ? [{ name: '나', ball }, { name: '컴퓨터', ball: other }] : [{ name: '선공', ball }, { name: '후공', ball: other }])
+const nets = (v) => { $('netopt').hidden = !v; $('modes').hidden = v }
+function start(m) {
+  drop(); const ball = +pick('skin'), other = (ball + 1) % BALLS.length
+  begin(m, FRAMES, m === 'solo' ? [{ name: '나', ball }] : m === 'cpu' ? [{ name: '나', ball }, { name: '컴퓨터', ball: other }] : [{ name: '선공', ball }, { name: '후공', ball: other }])
 }
-$('start').onclick = start
+for (const m of ['cpu', 'two', 'solo']) $('m-' + m).onclick = () => start(m)
+$('m-net').onclick = () => nets(true); $('netback').onclick = () => nets(false)
+$('netopt').onsubmit = (e) => { e.preventDefault(); save('nick', $('nick').value); drop(); seek() }
+$('info').onclick = () => { $('sheet').hidden = !$('sheet').hidden }
 const goHome = () => { leaveNet(); drop(); G = null; $('over').hidden = true; demoWait = 0.8; scene.snap = true; if (roll) roll.gain.value = 0; show('home') }
 $('leave').onclick = $('home2').onclick = $('cancel').onclick = goHome
 $('again').onclick = () => { if (G.mode === 'net') { on.again = on.g; tell(); $('again').disabled = true; $('again').textContent = '상대를 기다리는 중' } else begin(G.mode, G.N, G.ps) }
 $('copy').onclick = async () => {
-  const c = $('code').value.trim(), u = location.href.split(/[?#]/)[0] + (c ? '#' + encodeURIComponent(pick('n') + '-' + c) : '')
+  const c = $('code').value.trim(), u = location.href.split(/[?#]/)[0] + (c ? '#' + encodeURIComponent(c) : '')
   try { await navigator.clipboard.writeText(u); $('copy').textContent = '복사했어요' } catch { $('waitP').textContent = u }
 }
 $('sound').onclick = () => { sound = !sound; save('sound', sound); label() }
-const label = () => { $('sound').textContent = sound ? '소리 끄기' : '소리 켜기' }
+const label = () => { $('sound').setAttribute('aria-label', sound ? '소리 끄기' : '소리 켜기'); $('sound').classList.toggle('mute', !sound) }
 label(); menu(); show('home')
-if (location.search.includes('debug')) window.__b = { scene, tick, get G() { return G }, get sim() { return sim }, get aim() { return aim }, get on() { return on }, throwIt }
-ready().then(() => { $('start').disabled = false; $('start').textContent = '시작'; scene.snap = true; requestAnimationFrame(frame) })
-  .catch(() => { $('start').textContent = '불러오지 못했어요. 새로고침해 주세요' })
+if (location.search.includes('debug')) window.__b = { scene, tick, get G() { return G }, get sim() { return sim }, get aim() { return aim }, choose, nerve, get on() { return on }, throwIt }
+ready().then(() => { document.body.classList.add('ready'); for (const b of document.querySelectorAll('#modes button')) b.disabled = false; scene.snap = true; requestAnimationFrame(frame) })
+  .catch(() => { $('m-cpu').textContent = '불러오지 못했어요. 새로고침해 주세요' })
