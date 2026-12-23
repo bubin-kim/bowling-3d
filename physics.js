@@ -1,6 +1,6 @@
 // 공과 핀의 물리. 한 번 던질 때마다 새 세계를 만들어 같은 입력이면 같은 결과가 나오게 한다.
 import RAPIER from '@dimforge/rapier3d-compat'
-import { ALL } from './rules.js?v=5'
+import { ALL } from './rules.js?v=6'
 
 export const L = 11, LW = 0.527, GUT = 0.235, R = 0.1085, STEP = 1 / 120
 export const VMIN = 4.3, VMAX = 8.6, AMAX = 0.075
@@ -30,13 +30,15 @@ function hull(h0, h1, n) {
 }
 const LOW = hull(0, 0.235, 9), HIGH = hull(0.225, PIN_H, 9)
 
-/** 레인 앞쪽은 기름이 발려 미끄러지고, 뒤쪽에서 회전이 걸려 휜다 */
-const hook = (z, s) => s * 1.7 * Math.min(1, Math.max(0, (-z - L * 0.42) / (L * 0.2)))
+/** 앞쪽 짧은 구간에만 기름이 있다. 그 뒤로는 레인이 공을 붙잡아 조금씩 느려지고, 회전이 걸려 서서히 휜다 */
+const hook = (z, s) => s * 1.32 * Math.min(1, Math.max(0, (-z - L * 0.26) / (L * 0.34)))
+const DRAG = 0.42, DRIVE = [-4, 12]
+export const LB = [8, 10, 12, 14, 16]
 /** 공이 핀까지 가는 길 */
 export function path({ x, a, v, s }, to = -L + 0.1) {
   const out = [[x, 0]]
   let px = x, z = 0, vx = v * Math.sin(a), vz = -v * Math.cos(a)
-  while (z > to && Math.abs(px) < LW) { vx += hook(z, s) * STEP; px += vx * STEP; z += vz * STEP; out.push([px, z]) }
+  while (z > to && Math.abs(px) < LW) { vx += hook(z, s) * STEP; vz += DRAG * STEP; px += vx * STEP; z += vz * STEP; out.push([px, z]) }
   return out
 }
 export function solveAngle(shot, target, z) {
@@ -56,7 +58,7 @@ export class Sim {
     const w = this.w = new RAPIER.World({ x: 0, y: -9.81, z: 0 })
     w.timestep = STEP
     this.up = up; this.t = 0; this.hitAt = 0; this.result = null; this.clear = null; this.done = false; this.gutter = false; this.n = 0; this.hold = 0; this.stomps = 0
-    const box = (hx, hy, hz, x, y, z, fr = 0.35, re = 0.2) => w.createCollider(RAPIER.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z).setFriction(fr).setRestitution(re))
+    const box = (hx, hy, hz, x, y, z, fr = 0.5, re = 0.2) => w.createCollider(RAPIER.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z).setFriction(fr).setRestitution(re))
     box(LW, 0.15, (-DECK_END + 6) / 2, 0, -0.15, (DECK_END + 6) / 2)
     const wall = LW + GUT
     for (const s of [-1, 1]) {
@@ -69,14 +71,14 @@ export class Sim {
     this.pins = SPOTS.map(([x, z], i) => {
       if (!(up >> i & 1)) return null
       const b = w.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(x, 0, z).setLinearDamping(0.05).setAngularDamping(0.25).setCcdEnabled(true))
-      for (const [pts, m] of [[LOW, 1.17], [HIGH, 0.38]]) w.createCollider(RAPIER.ColliderDesc.convexHull(pts).setMass(m).setFriction(0.32).setRestitution(0.5), b)
+      for (const [pts, m] of [[LOW, 1.17], [HIGH, 0.38]]) w.createCollider(RAPIER.ColliderDesc.convexHull(pts).setMass(m).setFriction(0.4).setRestitution(0.5), b)
       return { b, v: { x: 0, y: 0, z: 0 } }
     })
     if (shot) {
       this.shot = shot
       const { x, a, v } = shot
       this.ball = w.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(x, R, 0).setLinvel(v * Math.sin(a), 0, -v * Math.cos(a)).setCcdEnabled(true).setCanSleep(false))
-      w.createCollider(RAPIER.ColliderDesc.ball(R).setMass(8.6).setFriction(0.08).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min).setRestitution(0.05).setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Average), this.ball)
+      w.createCollider(RAPIER.ColliderDesc.ball(R).setMass(8.6 * (shot.lb ?? 14) / 14).setFriction(0.08).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min).setRestitution(0.05).setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Average), this.ball)
     }
   }
   /** 한 걸음. 부딪힌 세기들을 돌려준다 */
@@ -90,9 +92,14 @@ export class Sim {
           this.gutter = true
           const c = Math.sign(p.x) * (LW + GUT / 2)
           b.setLinvel({ x: v.x * 0.9 + (c - p.x) * 0.6, y: v.y, z: v.z }, true)
-        } else if (!this.gutter) b.setLinvel({ x: v.x + hook(p.z, this.shot.s) * STEP, y: v.y, z: v.z }, true)
+        } else if (!this.gutter) b.setLinvel({ x: v.x + hook(p.z, this.shot.s) * STEP, y: v.y, z: v.z + DRAG * STEP }, true)
         b.setAngvel({ x: v.z / R, y: -this.shot.s * 12, z: -v.x / R }, true)
-      } else if (!this.hitAt) this.hitAt = this.t
+      } else {
+        if (!this.hitAt) this.hitAt = this.t
+        // 회전이 남은 공은 핀에 맞고도 덜 튕기고 안쪽으로 파고든다
+        const s = this.shot.s
+        if (!this.gutter && p.y > 0 && p.z > DECK_END) b.setLinvel({ x: v.x + s * DRIVE[0] * STEP, y: v.y, z: v.z - Math.abs(s) * DRIVE[1] * STEP }, true)
+      }
     }
     if (this.clear) this.clearStep()
     this.w.step()
@@ -170,8 +177,10 @@ export class Sim {
 }
 
 const tri = (k) => (Math.random() + Math.random() - 1) * k
-/** 손에서 풀리며 걸리는 회전. 오른손잡이처럼 왼쪽으로 휘는 게 보통이고, 가끔 크게 엇나간다 */
-export const spin = () => -0.22 + tri(0.36) + (Math.random() < 0.13 ? tri(1.5) : 0)
+/** 손에서 풀리는 회전. set(-1~1)이 고른 스핀이고, 많이 걸수록 손끝 오차도 커진다. 가끔은 크게 엇나간다 */
+export const spin = (set = 0) => set * 0.7 + tri(0.32 + Math.abs(set) * 0.15) + (Math.random() < 0.13 ? tri(1.4) : 0)
+/** 공 무게가 던지기에 주는 영향. 무거우면 느리고 덜 휘고 겨누기 어렵지만 핀을 밀고 나간다. 가벼우면 그 반대 */
+export const heft = (lb) => { const f = (lb - 14) / 6; return { v: 1 - 0.12 * f, s: 1 - 0.35 * f, err: 1 + (f > 0 ? 0.6 : 0.2) * f } }
 
 /** 컴퓨터가 어떻게 던질지 고른다. err는 조준 오차(라디안), rnd는 0~1 */
 export function choose(up, err, rnd = Math.random) {
@@ -180,7 +189,7 @@ export function choose(up, err, rnd = Math.random) {
   if (up === ALL) {
     const side = rnd() < 0.8 ? 1 : -1
     shot = { x: side * (0.12 + rnd() * 0.1), v: 7.2 + rnd() * 0.8, s: -side * 0.25 }
-    shot.a = solveAngle(shot, side * (0.06 + 0.1 * Math.abs(shot.s)), -L + 0.14)
+    shot.a = solveAngle(shot, side * (0.06 + 0.17 * Math.abs(shot.s)), -L + 0.14)
   } else {
     const on = SPOTS.filter((_, i) => up >> i & 1), f = on[0], rest = on.slice(1)
     const pull = rest.length ? rest.reduce((n, p) => n + p[0] - f[0], 0) / rest.length : 0

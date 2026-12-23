@@ -1,6 +1,6 @@
 // 볼링장 그리기. 게임 규칙은 모른다.
 import * as THREE from 'three'
-import { L, LW, GUT, R, SPOTS, PIN_H, DECK_END, pinR, path } from './physics.js?v=5'
+import { L, LW, GUT, R, SPOTS, PIN_H, DECK_END, pinR, path } from './physics.js?v=6'
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
 const C = { led: '#ffdca0', cream: '#fff1d6' }
@@ -52,7 +52,7 @@ export class Scene {
     s.environment = this.env(); s.environmentIntensity = 0.5
     this.cam = new THREE.PerspectiveCamera(34, 1, 0.05, 60)
     this.eye = new THREE.Vector3(0, 1.35, 3.3); this.look = new THREE.Vector3(0, 0.1, -6)
-    this.mode = 'home'; this.time = 0; this.fly = 0; this.lit = 0; this.show = 0; this.shake = 0; this.off = { x: 0, y: 0 }
+    this.mode = 'home'; this.time = 0; this.fly = 0; this.lit = 0; this.show = 0; this.shake = 0; this.off = { x: 0, y: 0 }; this.offTo = { x: 0, y: 0 }
     s.add(new THREE.HemisphereLight('#aab6e6', '#3a2418', 0.75))
     const sun = new THREE.DirectionalLight('#ffd9a8', 1.35)
     sun.position.set(0.9, 7, 1.5); sun.target.position.set(0, 0, -5.4)
@@ -93,9 +93,9 @@ export class Scene {
       for (const k of [-4, -3, -2, 2, 3, 4]) { g.beginPath(); g.ellipse(X(k * 0.1), Y(-1.7), 9, 19, 0, 0, 7); g.fill() }
       g.fillStyle = 'rgba(30,12,10,.4)'; for (const [x, z] of SPOTS) { g.beginPath(); g.ellipse(X(x), Y(z), 24, 14, 0, 0, 7); g.fill() }
     }))
-    const lane = std('#ffffff', 0.46, { map: laneTex, transparent: true, opacity: 0.84, envMapIntensity: 0.8 })
-    const dim = std('#8d7f86', 0.5, { map: laneTex, transparent: true, opacity: 0.84 })
-    const floor = std('#14152a', 0.55), gut = std('#0c0a14', 0.35, { side: THREE.BackSide }), dark = std('#08070d', 0.9), fin = std('#34386e', 0.4)
+    const lane = std('#ffffff', 0.78, { map: laneTex, transparent: true, opacity: 0.93, envMapIntensity: 0.35 }) // 기름기 적은 나무
+    const dim = std('#8d7f86', 0.8, { map: laneTex, transparent: true, opacity: 0.93, envMapIntensity: 0.35 })
+    const floor = std('#14152a', 0.55), gut = std('#12101c', 0.7, { side: THREE.BackSide }), dark = std('#08070d', 0.9), fin = std('#34386e', 0.4)
     this.led = new THREE.MeshBasicMaterial({ color: C.led, toneMapped: false })
     this.ledTo = new THREE.Color(C.led)
     const quiet = new THREE.MeshBasicMaterial({ color: '#4b4454', toneMapped: false })
@@ -278,7 +278,7 @@ export class Scene {
     this.put(this.ball, new THREE.Vector3(aim.x, R, 0), q.setFromEuler(new THREE.Euler(-0.5, 0.35, 0)))
     this.ballX = aim.x
     if (!guide) return
-    const p = path({ ...aim, s: 0 }, -L * 0.5), M = new THREE.Matrix4(), S = new THREE.Vector3()
+    const p = path({ ...aim, s: aim.s * 0.7 }, -L * 0.46), M = new THREE.Matrix4(), S = new THREE.Vector3()
     for (let i = 0; i < 18; i++) {
       const [x, z] = p[Math.min(p.length - 1, Math.floor((i + 0.9) / 18.5 * p.length))], k = (1.2 - i / 30) * Math.min(1, (18 - i) / 6)
       M.makeScale(k, 1, k * 1.7).setPosition(x, 0.004, z - 0.12); this.dots.setMatrixAt(i, M)
@@ -306,10 +306,11 @@ export class Scene {
     this.shift()
   }
   /** 화면 일부가 패널에 가릴 때 장면을 옮긴다(화면 비율) */
-  shift(x = this.off.x, y = this.off.y) {
-    this.off = { x, y }
-    const w = this.el.clientWidth, h = this.el.clientHeight
-    this.cam.setViewOffset(w, h, -x * w, -y * h, w, h)
+  shift(x = this.offTo.x, y = this.offTo.y) { this.offTo = { x, y } }
+  slide(f) {
+    const w = this.el.clientWidth || 1, h = this.el.clientHeight || 1
+    this.off.x += (this.offTo.x - this.off.x) * f; this.off.y += (this.offTo.y - this.off.y) * f
+    this.cam.setViewOffset(w, h, -this.off.x * w, -this.off.y * h, w, h)
   }
   /** 조준선이 화면에서 기운 각도(라디안, 오른쪽이 +) */
   slope(aim) {
@@ -332,6 +333,7 @@ export class Scene {
     else if (this.mode === 'aim') { const x = this.ballX ?? 0; const tall = this.cam.aspect < 0.8; e = [x * 0.35, tall ? 1.95 : 1.75, tall ? 3.15 : 4.1]; l = [x * 0.12, 0.05, tall ? -4.6 : -3.9] }
     else { const z = Math.max(this.ballZ ?? 0, -L + 0.4); const tall = this.cam.aspect < 0.8, near = z < -L * 0.5; e = [0, 1.3, Math.max(z + 3.2, -L + (tall ? 5.3 : 4.7))]; l = [0, near ? (tall ? 0.62 : 0.98) : 0.2, Math.max(-L - 0.3, z - 5)]; k = 5 }
     const f = this.snap ? 1 : 1 - Math.exp(-dt * k); this.snap = false
+    this.slide(f)
     this.eye.lerp(new THREE.Vector3(...e), f); this.look.lerp(new THREE.Vector3(...l), f)
     this.cam.fov += (fov - this.cam.fov) * f
     this.cam.position.copy(this.eye)

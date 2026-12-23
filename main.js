@@ -1,7 +1,7 @@
-import { play, live, whoseTurn, bits, ALL } from './rules.js?v=5'
-import { ready, Sim, choose, spin, LW, R, L, STEP, VMIN, VMAX, AMAX, SPOTS } from './physics.js?v=5'
-import { Scene, BALLS } from './scene.js?v=5'
-import { connect } from './net.js?v=5'
+import { play, live, whoseTurn, bits, ALL } from './rules.js?v=6'
+import { ready, Sim, choose, spin, heft, LB, LW, R, L, STEP, VMIN, VMAX, AMAX, SPOTS } from './physics.js?v=6'
+import { Scene, BALLS } from './scene.js?v=6'
+import { connect } from './net.js?v=6'
 
 const $ = (id) => document.getElementById(id), clamp = (v, a, b) => Math.max(a, Math.min(b, v))
 const orb = (i) => `radial-gradient(circle at 34% 28%,#fff 0 4%,${BALLS[i][1]} 18%,${BALLS[i][0]} 62%)`
@@ -64,7 +64,7 @@ const mine = () => G?.phase === 'aim' && kind(G.turn) === 'me'
 
 function begin(mode, N, ps, first = 0) {
   drop(); $('over').hidden = true
-  G = { mode, N, first, ps: ps.map((p) => ({ ...p, masks: [] })), phase: 'aim', turn: 0, tip: load('tip', 0) }
+  G = { mode, N, first, ps: ps.map((p) => ({ lb: 14, spin: 0, ...p, masks: [] })), phase: 'aim', turn: 0, tip: load('tip', 0) }
   if (document.body.dataset.screen !== 'game') scene.fly = 1.4
   show('game'); next()
 }
@@ -81,6 +81,7 @@ function next() {
   const changed = t !== G.turn || !st(t).mid
   G.turn = t; G.phase = 'aim'; phaseT = 0
   if (changed) aim = { x: 0, a: 0, v: 7.5, s: 0 }; else aim.a = 0
+  aim.s = kind(t) === 'me' ? G.ps[t].spin : 0
   G.plan = kind(t) === 'cpu' ? choose(st(t).up, nerve()) : null
   if (G.plan) aim = { x: 0, a: 0, v: G.plan.v, s: 0 }
   drag = null; scene.setBall(G.ps[t].ball); scene.tint(G.ps.length > 1 ? G.ps[t].ball : null); scene.mode = 'aim'
@@ -88,20 +89,21 @@ function next() {
 }
 /** 컴퓨터의 조준 오차. 중상 실력이 기본이고, 점수가 벌어지면 조금 흔들리거나 더 집중해서 끝까지 접전이 되게 한다 */
 function nerve() {
-  const lead = score(1) - score(0), e = lead > 28 ? 0.032 : lead > 10 ? 0.022 : lead < -30 ? 0.0065 : lead < -12 ? 0.009 : 0.0135
+  const lead = score(1) - score(0), e = lead > 28 ? 0.039 : lead > 10 ? 0.027 : lead < -30 ? 0.008 : lead < -12 ? 0.011 : 0.0165
   return e * (Math.random() < 0.05 ? 3 : 1) // 가끔은 컴퓨터도 삐끗한다
 }
 const pack = (q) => [Math.round(q.x * 1e4), Math.round(q.a * 1e5), Math.round(q.v * 1e3), Math.round(q.s * 1e3)]
-const unpack = (q) => ({ x: clamp(q[0] / 1e4, -LW + R, LW - R), a: clamp(q[1] / 1e5, -0.12, 0.12), v: clamp(q[2] / 1e3, 3.5, 10), s: clamp(q[3] / 1e3, -1, 1) })
+const unpack = (q) => ({ x: clamp(q[0] / 1e4, -LW + R, LW - R), a: clamp(q[1] / 1e5, -0.12, 0.12), v: clamp(q[2] / 1e3, 3.5, 10), s: clamp(q[3] / 1e3, -1, 1), lb: LB.includes(q[4]) ? q[4] : 14 })
 function throwIt(q) { // 사람 손처럼 아주 조금씩 다르게
   const j = (k) => (Math.random() + Math.random() - 1) * k
   const p = pack({ ...q, a: q.a + (kind(G.turn) === 'cpu' ? 0 : j(0.003)), v: q.v * (1 + j(0.015)) })
-  if (G.mode === 'net') { on.shots.push([...p, -1, []]); tell() }
-  release(p)
+  if (G.mode === 'net') { on.shots.push([...p, -1, [], G.ps[G.turn].lb]); tell() }
+  release([...p, G.ps[G.turn].lb])
 }
-/** 사람이 던진 공: 겨눈 대로 가려다 손에서 걸린 회전만큼 휜다 */
+/** 사람이 던진 공: 고른 스핀에 손끝 오차가 더해져 휘고, 공 무게에 따라 빠르기와 정확도가 달라진다 */
 function toss(off, v, curve = 0) {
-  throwIt({ x: aim.x, a: clamp(aim.a + off * 0.075 + (Math.random() + Math.random() - 1) * 0.005, -0.12, 0.12), v, s: clamp(spin() + curve, -1, 1) })
+  const p = G.ps[G.turn], h = heft(p.lb), slip = off * 0.08 + (Math.random() + Math.random() - 1) * 0.0055
+  throwIt({ x: aim.x, a: clamp(aim.a + slip * h.err, -0.12, 0.12), v: v * h.v, s: clamp((spin(p.spin) + curve) * h.s, -1, 1) })
 }
 function release(p) {
   sim = new Sim(st(G.turn).up, unpack(p)); acc = 0; slow = 0
@@ -166,7 +168,7 @@ function show(s) {
 }
 function place() {
   const home = document.body.dataset.screen !== 'game', narrow = innerWidth <= 700
-  scene.shift(home && !narrow ? 0.17 : 0, home && narrow ? -0.24 : 0)
+  scene.shift(home && !narrow ? 0.17 : 0, home ? (narrow ? -0.24 : 0) : innerWidth < innerHeight * 0.8 && G?.phase === 'aim' ? -0.075 : 0) // 세로 화면에서는 조절판 자리를 비운다
 }
 addEventListener('resize', place)
 function shout(t, sub = '') { const e = $('shout'); e.firstElementChild.textContent = t; e.lastElementChild.textContent = sub; if (/스|더블|터키/.test(t)) scene.flash(t, sub); e.classList.toggle('big', /스|더블|터키/.test(t)); e.classList.remove('go2'); void e.offsetWidth; e.classList.add('go2') }
@@ -183,7 +185,7 @@ function draw() {
     rows: G.ps.map((p, i) => { const q = st(i); return { name: p.name, total: score(i), on: !over && i === G.turn, now: Math.min(G.N, q.complete + 1), cells: Array.from({ length: G.N }, (_, k) => cell(q.frames[k], k === G.N - 1)) } }),
     who: over ? '경기 끝' : G.ps[G.turn].name, frame: now, gap: Math.abs(gap), kmh: G.kmh ?? '-',
   }
-  $('hud').hidden = over; document.body.classList.toggle('rolling', G.phase !== 'aim')
+  gear(); place(); $('hud').hidden = over; document.body.classList.toggle('rolling', G.phase !== 'aim')
   scene.board(data)
   const el = (c, t = '') => Object.assign(document.createElement('div'), { className: c, textContent: t })
   const head = el('hd'); head.append(el(''), ...data.rows[0].cells.map((_, k) => el('', k + 1)), el('', '합계'))
@@ -200,13 +202,30 @@ function draw() {
     if (!(G.phase === 'aim' && G.mode === 'net')) $('clockbox').textContent = ''
   status()
 }
+/** 공 무게와 스핀 조절판. 내가 던질 차례에만 보인다 */
+function gear() {
+  const on = mine(), p = G?.ps[G.turn]
+  $('gear').hidden = !on
+  if (!on) return
+  const k = LB.indexOf(p.lb), n = Math.round(p.spin * 100)
+  $('lb').textContent = p.lb; $('lbdn').disabled = k === 0; $('lbup').disabled = k === LB.length - 1
+  $('spin').value = n; $('spinv').textContent = n ? `${n < 0 ? '왼쪽' : '오른쪽'} ${Math.abs(n)}` : '없음'
+  $('spin').style.setProperty('--orb', orb(p.ball)); $('spin').setAttribute('aria-valuetext', $('spinv').textContent)
+}
+function setGear(d) {
+  if (!mine()) return
+  const p = Object.assign(G.ps[G.turn], d); aim.s = p.spin
+  if (G.turn === 0) save('gear', { lb: p.lb, spin: p.spin })
+  gear(); sendAim()
+}
+const myGear = () => { const g = load('gear', {}); return { lb: LB.includes(g.lb) ? g.lb : 14, spin: clamp(+g.spin || 0, -1, 1) } }
 let slowTip = 0
 function status() {
   let t = '', hand = false
   if (G?.phase === 'aim') {
     if (kind(G.turn) !== 'me') t = `${G.ps[G.turn].name} 차례`
     else if (slowTip) t = '더 빠르게 튕겨 보세요'
-    else if (G.tip === 1) t = '공이 휘어요. 살짝 오른쪽을 노리세요'
+    else if (G.tip === 1) t = '아래에서 공 무게와 스핀을 바꿀 수 있어요'
     else if (G.tip === 2) t = '핀이 남으면 발을 굴러 보세요'
     else { t = G.mode === 'two' ? `${G.ps[G.turn].name}, 위로 튕겨서 던지세요` : '위로 튕겨서 던지세요'; hand = true }
   }
@@ -257,8 +276,8 @@ cv.addEventListener('pointerup', (e) => {
 })
 cv.addEventListener('pointercancel', () => { drag = null })
 addEventListener('keydown', (e) => {
-  if (e.key === ' ' && G?.phase === 'roll' && !e.target.matches('button,input')) { e.preventDefault(); if (!e.repeat) myStomp(); return }
-  if (!mine() || e.target.matches('button,input')) return
+  if (e.key === ' ' && G?.phase === 'roll' && !e.target.matches('button:not(#lbup,#lbdn),input:not(#spin)')) { e.preventDefault(); if (!e.repeat) myStomp(); return }
+  if (!mine() || e.target.matches('button,input:not(#spin)') || (e.target.id === 'spin' && e.key !== ' ')) return
   const k = e.key, d = k === 'ArrowLeft' ? -1 : k === 'ArrowRight' ? 1 : 0
   if (d) e.shiftKey ? aim.x = clamp(aim.x + d * 0.02, -LW + R, LW - R) : aim.a = clamp(aim.a + d * 0.0008, -AMAX, AMAX)
   else if (k === ' ') { if (!e.repeat) toss((Math.random() + Math.random() - 1) * 0.12, 7.6) }
@@ -270,7 +289,7 @@ addEventListener('keydown', (e) => {
 const clean = (s) => String(s ?? '').replace(/[\p{C}\s]+/gu, ' ').trim().slice(0, 8) || '손님'
 let aimAt = 0
 function sendAim() { if (G?.mode === 'net' && Date.now() - aimAt > 120) { aimAt = Date.now(); tell() } }
-function tell() { if (net && on) net.set({ v: 3, name: on.name, ball: on.ball, key: on.key, with: on.opp, seek: !on.live, g: on.g, shots: on.shots, again: on.again, aim: pack(aim) }) }
+function tell() { if (net && on) net.set({ v: 4, name: on.name, ball: on.ball, key: on.key, with: on.opp, seek: !on.live, g: on.g, shots: on.shots, again: on.again, aim: pack(aim) }) }
 async function seek() {
   if (!window.claude?.use && !$('code').value.trim()) $('copy').textContent = '이 페이지 링크 복사'; else $('copy').textContent = '친구 초대 링크 복사'
   $('copy').hidden = true; $('waitT').textContent = '연결 중'; $('waitP').textContent = '잠깐만 기다려 주세요.'
@@ -286,9 +305,9 @@ async function seek() {
   tell()
 }
 function leaveNet() { if (on) { on.opp = null; on.key = null; on.live = true; tell(); on = null } }
-const okShot = (q) => Array.isArray(q) && (q.length === 5 || (q.length === 6 && Array.isArray(q[5]) && q[5].length <= STOMPS && q[5].every(Number.isInteger))) && q.slice(0, 5).every(Number.isInteger) && q[4] >= -1 && q[4] <= ALL
+const okShot = (q) => Array.isArray(q) && q.length === 7 && LB.includes(q[6]) && Array.isArray(q[5]) && q[5].length <= STOMPS && q[5].every(Number.isInteger) && q.slice(0, 5).every(Number.isInteger) && q[4] >= -1 && q[4] <= ALL
 function match() { // 서로를 고르면 시작
-  const c = [...net.peers].filter(([, p]) => p.v === 3 && p.key === on.key && (p.with === net.me || (p.seek && !p.with)))
+  const c = [...net.peers].filter(([, p]) => p.v === 4 && p.key === on.key && (p.with === net.me || (p.seek && !p.with)))
   c.sort(([a, p], [b, q]) => (q.with === net.me) - (p.with === net.me) || (a < b ? -1 : 1))
   const to = c[0]?.[0] ?? null
   if (to !== on.opp) { on.opp = to; tell() }
@@ -297,7 +316,7 @@ function match() { // 서로를 고르면 시작
 function startNet() {
   const p = net.peers.get(on.opp), low = net.me < on.opp
   on.lost = 0; on.i = 0
-  begin('net', +on.key.split('|')[0], [{ name: on.name, ball: on.ball }, { name: clean(p.name), ball: clamp(p.ball | 0, 0, BALLS.length - 1) }], low === (on.g % 2 === 1) ? 0 : 1)
+  begin('net', +on.key.split('|')[0], [{ name: on.name, ball: on.ball, ...myGear() }, { name: clean(p.name), ball: clamp(p.ball | 0, 0, BALLS.length - 1) }], low === (on.g % 2 === 1) ? 0 : 1)
 }
 function netTick(dt) {
   if (!net || !on) return
@@ -315,7 +334,7 @@ function netTick(dt) {
   if (kind(G.turn) !== 'far') return
   const q = p.shots[on.i]
   if (G.phase === 'aim') {
-    if (okShot(q)) { G.farShot = on.i++; release(q.slice(0, 4)) }
+    if (okShot(q)) { G.farShot = on.i++; release([...q.slice(0, 4), q[6]]) }
     else if (Array.isArray(p.aim) && p.aim.length === 4 && p.aim.every(Number.isFinite)) { const t = unpack(p.aim), f = 1 - Math.exp(-dt * 10); for (const k of ['x', 'a', 's']) aim[k] += (t[k] - aim[k]) * f }
   }
   if (sim && !sim.clear && (G.phase === 'roll' || G.phase === 'verify')) { const f = p.shots[G.farShot]; if (okShot(f) && f[5]?.length > G.steps && sim.hitAt && sim.n >= f[5][G.steps]) stomp(f[5][G.steps]) }
@@ -377,11 +396,13 @@ $('home').addEventListener('change', menu)
 const nets = (v) => { $('netopt').hidden = !v; $('modes').hidden = v }
 function start(m) {
   drop(); const ball = +pick('skin'), other = (ball + 1) % BALLS.length
-  begin(m, FRAMES, m === 'solo' ? [{ name: '나', ball }] : m === 'cpu' ? [{ name: '나', ball }, { name: '컴퓨터', ball: other }] : [{ name: '선공', ball }, { name: '후공', ball: other }])
+  begin(m, FRAMES, m === 'solo' ? [{ name: '나', ball, ...myGear() }] : m === 'cpu' ? [{ name: '나', ball, ...myGear() }, { name: '컴퓨터', ball: other }] : [{ name: '선공', ball, ...myGear() }, { name: '후공', ball: other }])
 }
 for (const m of ['cpu', 'two', 'solo']) $('m-' + m).onclick = () => start(m)
 $('m-net').onclick = () => nets(true); $('netback').onclick = () => nets(false)
 $('netopt').onsubmit = (e) => { e.preventDefault(); save('nick', $('nick').value); drop(); seek() }
+$('lbdn').onclick = () => setGear({ lb: LB[LB.indexOf(G.ps[G.turn].lb) - 1] ?? 8 }); $('lbup').onclick = () => setGear({ lb: LB[LB.indexOf(G.ps[G.turn].lb) + 1] ?? 16 })
+$('spin').oninput = () => { const v = +$('spin').value; setGear({ spin: Math.abs(v) < 8 ? 0 : v / 100 }) }
 $('stomp').onpointerdown = (e) => { e.preventDefault(); myStomp() }
 $('stomp').onclick = (e) => { if (!e.detail) myStomp() } // 키보드로 눌렀을 때
 const goHome = () => { $('stomp').hidden = true; scene.board(null); leaveNet(); drop(); G = null; $('over').hidden = true; demoWait = 0.8; scene.snap = true; if (roll) roll.gain.value = 0; show('home') }
